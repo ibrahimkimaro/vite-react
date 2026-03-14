@@ -125,7 +125,7 @@ const Login = () => {
                                     Signing in...
                                 </span>
                             ) : (
-                                <span className="flex items-center gap-2">
+                                <span className="flex items-center text-white gap-2">
                                     Sign In
                                     <ArrowRight className="w-4 h-4" />
                                 </span>

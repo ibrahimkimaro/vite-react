@@ -50,7 +50,7 @@ const LandingPage = () => {
                             <a
                                 key={link.name}
                                 href={link.href}
-                                className="text-sm font-medium text-light-text-secondary dark:text-dark-text-secondary hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                                className="text-sm font-medium text-light-text-secondary dark:text-dark-text-secondary dark:hover:text-primary-400 transition-colors"
                             >
                                 {link.name}
                             </a>
@@ -59,7 +59,7 @@ const LandingPage = () => {
                             Login
                         </Link>
                         <Link to="/register">
-                            <button className="px-5 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-semibold text-sm transition-all shadow-lg shadow-primary-600/20">
+                            <button className="px-5 py-2 bg-primary-600 hover:bg-primary-700  rounded-lg font-semibold text-sm transition-all shadow-lg shadow-primary-600/20">
                                 Sign Up
                             </button>
                         </Link>
@@ -103,7 +103,7 @@ const LandingPage = () => {
                                     </span>
                                     <button
                                         onClick={() => setIsMobileMenuOpen(false)}
-                                        className="p-2 text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-bg-secondary dark:hover:bg-dark-bg-secondary rounded-lg transition-colors"
+                                        className="p-2 text-light-text-secondary dark:text-dark-text-secondary text-white border-b border-white hover:bg-light-bg-secondary dark:hover:bg-dark-bg-secondary rounded-lg transition-colors"
                                     >
                                         <X className="w-6 h-6" />
                                     </button>
@@ -115,7 +115,7 @@ const LandingPage = () => {
                                             key={link.name}
                                             href={link.href}
                                             onClick={() => setIsMobileMenuOpen(false)}
-                                            className="text-lg font-medium text-light-text-secondary dark:text-dark-text-secondary hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                                            className="text-lg font-medium text-light-text-secondary border-b border-white text-white mb-5 dark:text-dark-text-secondary hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
                                         >
                                             {link.name}
                                         </a>
@@ -123,7 +123,7 @@ const LandingPage = () => {
                                     <Link
                                         to="/login"
                                         onClick={() => setIsMobileMenuOpen(false)}
-                                        className="text-lg font-medium text-light-text-secondary dark:text-dark-text-secondary hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                                        className="text-lg font-extrabold text-light-text-secondary border-b border-white text-white  hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
                                     >
                                         Login
                                     </Link>
@@ -131,12 +131,12 @@ const LandingPage = () => {
 
                                 <div className="mt-auto pt-6 border-t border-light-border dark:border-dark-border flex flex-col gap-4">
                                     <Link to="/register" onClick={() => setIsMobileMenuOpen(false)}>
-                                        <button className="w-full py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-semibold transition-all shadow-lg shadow-primary-600/20">
+                                        <button className="w-full py-3 0  rounded-xl font-semibold bg-white transition-all shadow-lg ">
                                             Sign Up Free
                                         </button>
                                     </Link>
                                     <div className="flex items-center justify-between px-2">
-                                        <span className="text-sm text-light-text-secondary dark:text-dark-text-secondary">
+                                        <span className="text-sm dark:text-dark-text-secondary">
                                             Switch Theme
                                         </span>
                                         <ThemeToggle />

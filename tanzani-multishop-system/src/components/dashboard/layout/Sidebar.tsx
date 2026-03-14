@@ -14,7 +14,8 @@ import {
     BarChart3,
     UserPlus,
     LogOut,
-    User
+    User,
+    MessageSquare
 } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 
@@ -36,6 +37,7 @@ const RoleBasedSidebar: React.FC<SidebarProps> = ({ isOpen, onClose, role }) => 
             { icon: LayoutDashboard, label: 'Dashboard', path: `/${basePrefix}/shop/${shopId}/dashboard` },
             { icon: ShoppingCart, label: role === 'WORKER' ? 'Record Sale' : 'Sales', path: `/${basePrefix}/shop/${shopId}/sales` },
             { icon: Package, label: 'Products', path: `/${basePrefix}/shop/${shopId}/products` },
+            // { icon: MessageSquare, label: 'Chat', path: `/${basePrefix}/shop/${shopId}/chat` },
         ];
 
         const operationsItems = [];
@@ -43,9 +45,11 @@ const RoleBasedSidebar: React.FC<SidebarProps> = ({ isOpen, onClose, role }) => 
             operationsItems.push({ icon: BookOpen, label: 'Ledger', path: `/${basePrefix}/shop/${shopId}/ledger` });
             operationsItems.push({ icon: BarChart3, label: 'Reports', path: `/${basePrefix}/shop/${shopId}/reports` });
             operationsItems.push({ icon: Users, label: role === 'OWNER' ? 'Staff / Users' : 'Team', path: `/${basePrefix}/shop/${shopId}/${role === 'OWNER' ? 'users' : 'team'}` });
+            operationsItems.push({ icon: MessageSquare, label: 'Chat', path: `/${basePrefix}/shop/${shopId}/chat` });
         }
         if (role === 'MANAGER' || role === 'OWNER') {
             operationsItems.push({ icon: UserPlus, label: 'Invite Worker', path: `/${basePrefix}/shop/${shopId}/invite` });
+
         }
 
         const settingsItems = [];

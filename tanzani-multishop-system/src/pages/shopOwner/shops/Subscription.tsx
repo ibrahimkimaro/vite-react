@@ -57,9 +57,6 @@ const Subscription = () => {
     const handleSubscribe = async (plan: Plan) => {
         setSelectedPlan(plan);
 
-
-
-        setShowPaymentDialog(true);
         // If paid plan and no payment methods, show payment dialog directly
         if (plan.price > 0 && paymentMethods.length === 0) {
             setShowPaymentDialog(true);
@@ -141,12 +138,12 @@ const Subscription = () => {
     if (!shop || !shop.active_subscription) {
         return (
             <DashboardLayout>
-                <PaymentMethodDialog
+                {/* <PaymentMethodDialog
                     isOpen={showPaymentDialog}
                     onClose={() => setShowPaymentDialog(false)}
                     shopId={shopId!}
                     onSuccess={handlePaymentMethodAdded}
-                />
+                /> */}
                 <motion.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
@@ -305,6 +302,12 @@ const Subscription = () => {
                     <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Subscription Management</h1>
                     <p className="text-gray-500 dark:text-gray-400 mt-1">Manage your plan, billing details, and usage limits.</p>
                 </motion.div>
+                <PaymentMethodDialog
+                    isOpen={showPaymentDialog}
+                    onClose={() => setShowPaymentDialog(false)}
+                    shopId={shopId!}
+                    onSuccess={handlePaymentMethodAdded}
+                />
 
                 {/* Trial Alert */}
                 {subscription.is_in_trial && (

@@ -1,14 +1,13 @@
-import { useState, useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { User, Mail, Phone, Lock, Briefcase, ArrowRight, CheckCircle2, ChevronLeft } from 'lucide-react';
+import { User, Mail, Phone, Lock, ArrowRight, CheckCircle2, ChevronLeft } from 'lucide-react';
 import Input from '../components/ui/Input';
 import ThemeToggle from '../providers/ThemeToggle';
 import BackgroundPaths from '../components/landing/BackgroundPaths';
 import SocialLoginButtons from '../components/auth/SocialLoginButtons';
 import CompleteProfileModal from '../components/auth/CompleteProfileModal';
 import { useAuth } from '../hooks/useAuth';
-import api from '../lib/api';
 
 const UserRole = {
     OWNER: "OWNER",
@@ -30,10 +29,6 @@ interface RegisterData {
 const Register = () => {
 
 
-    const [searchParams] = useSearchParams();
-    const redirectUrl = searchParams.get('redirect');
-
-
     const [step, setStep] = useState<1 | 2>(1);
     const [formData, setFormData] = useState<RegisterData>({
         fullName: '',
@@ -43,8 +38,9 @@ const Register = () => {
         password: '',
         password_confirm: ''
     });
-    const [isEmailValid, setIsEmailValid] = useState(false);
     const [passwordError, setPasswordError] = useState('');
+    const [isValidatingEmail, setIsValidatingEmail] = useState(false);
+    const [emailError, setEmailError] = useState('');
 
     // OAuth Modal State
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -89,9 +85,55 @@ const Register = () => {
 
     const handleEmailValidation = async (email: string) => {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (emailRegex.test(email)) {
-            setIsEmailValid(true);
-            setStep(2);
+        if (!emailRegex.test(email)) {
+            setEmailError('Please enter a valid email address');
+            return;
+        }
+
+        setIsValidatingEmail(true);
+        setEmailError('');
+
+        try {
+            const apiKey = import.meta.env.VITE_HUNTER_API_KEY;
+            const response = await fetch(`https://api.hunter.io/v2/email-verifier?email=${encodeURIComponent(email)}&api_key=${apiKey}`);
+            const result = await response.json();
+
+            if (result.data) {
+                const { status, disposable, block, gibberish } = result.data;
+
+                if (block) {
+                    setEmailError('This email domain is blocked.');
+                    setIsValidatingEmail(false);
+                    return;
+                }
+
+                if (disposable) {
+                    setEmailError('Disposable email addresses are not allowed.');
+                    setIsValidatingEmail(false);
+                    return;
+                }
+
+                if (gibberish) {
+                    setEmailError('This email address looks like gibberish.');
+                    setIsValidatingEmail(false);
+                    return;
+                }
+
+                // If status is valid or accept_all, we proceed
+                // accept_all means the server accepts all emails for the domain, common in business
+                if (status === 'valid' || status === 'accept_all') {
+                    setStep(2);
+                } else {
+                    setEmailError(`This email is ${status}. Please use a valid email.`);
+                }
+            } else {
+                setEmailError('Failed to verify email. Please try again.');
+            }
+        } catch (error) {
+            console.error('Email verification error:', error);
+            setEmailError('Verification service unavailable. Please try again later.');
+        } finally {
+            setIsValidatingEmail(false);
         }
     };
 
@@ -140,7 +182,7 @@ const Register = () => {
             type={type}
             onClick={onClick}
             disabled={disabled || loading}
-            className="relative w-full group overflow-hidden rounded-xl p-[1px] focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900"
+            className="relative w-full group overflow-hidden rounded-xl p-px focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900"
         >
             <span className="absolute inset-[-1000%] animate-[spin_2s_linear_infinite] bg-[conic-gradient(from_90deg_at_50%_50%,#E2CBFF_0%,#393BB2_50%,#E2CBFF_100%)]" />
             <span className="inline-flex h-full w-full cursor-pointer items-center justify-center rounded-xl bg-slate-950 px-8 py-3 text-sm font-medium text-white backdrop-blur-3xl transition-all group-hover:bg-slate-900">
@@ -197,10 +239,14 @@ const Register = () => {
                                     <Input
                                         type="email"
                                         value={formData.email}
-                                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                                        onChange={(e) => {
+                                            setFormData({ ...formData, email: e.target.value });
+                                            setEmailError('');
+                                        }}
                                         placeholder="seanfuckingwallace@company.com"
                                         icon={<Mail className="w-4 h-4" />}
                                         autoFocus
+                                        error={emailError}
                                     />
                                     <p className="text-xs text-slate-500 dark:text-slate-400">
                                         We'll verify your email before proceeding.
@@ -210,7 +256,7 @@ const Register = () => {
                                 <LiquidButton
                                     onClick={() => handleEmailValidation(formData.email)}
                                     text="Continue"
-                                    loading={false}
+                                    loading={isValidatingEmail}
                                 />
 
                                 <SocialLoginButtons onSuccess={handleOAuthSuccess} />

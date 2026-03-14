@@ -50,13 +50,13 @@ const HeroSection = () => {
                     className="flex flex-col sm:flex-row gap-4 justify-center items-center"
                 >
                     <Link to="/register">
-                        <button className="group px-8 py-4 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-semibold text-lg transition-all duration-300 hover:scale-105 shadow-lg hover:shadow-xl flex items-center gap-2">
+                        <button className="group px-8 py-4 bg-primary-600 hover:bg-primary-700  rounded-xl font-semibold text-lg transition-all duration-300 hover:scale-105 shadow-lg hover:shadow-xl flex items-center gap-2">
                             Start Free Trial
                             <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
                         </button>
                     </Link>
 
-                    <button className="px-8 py-4 bg-light-bg-secondary dark:bg-dark-bg-secondary text-white  border-2 border-light-border dark:border-dark-border rounded-xl font-semibold text-lg hover:border-primary-500 transition-all duration-300">
+                    <button className="px-8 py-4 bg-light-bg-secondary dark:bg-dark-bg-secondary  border-2 border-light-border dark:border-dark-border rounded-xl font-semibold text-lg hover:border-primary-500 transition-all duration-300">
                         Watch Demo
                     </button>
                 </motion.div>

@@ -1,5 +1,4 @@
-
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -27,9 +26,7 @@ import type { Product } from '../../../types/product.types';
 import type { Sale, CreateSaleData, PaymentMethod } from '../../../types/sale.types';
 import DashboardLayout from '../../../components/dashboard/layout/DashboardLayout';
 import LoadingScreen from '../../../components/ui/LoadingScreen';
-import { useShopStore } from '../../../store/shopStore';
 import { useNotificationStore } from '../../../store/notificationStore';
-
 
 const PAYMENT_METHODS = [
     { id: 'CASH', label: 'Cash', icon: Banknote, color: 'emerald' },
@@ -39,7 +36,6 @@ const PAYMENT_METHODS = [
     { id: 'BANK_TRANSFER', label: 'Bank', icon: Wallet, color: 'violet' },
     { id: 'CREDIT', label: 'Credit', icon: Tag, color: 'amber' },
 ] as const;
-
 
 const ManageSales: React.FC = () => {
     const { shopId } = useParams<{ shopId: string }>();
@@ -51,11 +47,6 @@ const ManageSales: React.FC = () => {
     const [products, setProducts] = useState<Product[]>([]);
     const [activeTab, setActiveTab] = useState<'record' | 'history'>(initialTab);
 
-    // Sync activeTab with URL
-    useEffect(() => {
-        setSearchParams({ tab: activeTab }, { replace: true });
-    }, [activeTab, setSearchParams]);
-
     // Form state
     const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
     const [quantity, setQuantity] = useState(1);
@@ -65,28 +56,51 @@ const ManageSales: React.FC = () => {
     const [productSearch, setProductSearch] = useState('');
     const [formLoading, setFormLoading] = useState(false);
     const [successMessage, setSuccessMessage] = useState(false);
-    const connect = useShopStore(state => state.connect);
+
     const showToast = useNotificationStore(state => state.showToast);
 
-    // WebSocket Connection via Global Store
+    // Track if we've already shown toast for this sale submission
+    const lastSaleIdRef = useRef<string | null>(null);
+    const isSubmittingRef = useRef<boolean>(false);
+
+    // Sync activeTab with URL
+    useEffect(() => {
+        setSearchParams({ tab: activeTab }, { replace: true });
+    }, [activeTab, setSearchParams]);
+
+    // Note: WebSocket connection is handled globally by DashboardLayout
+    // No need to connect/disconnect here
+
+    // Handle WebSocket events
     useEffect(() => {
         if (!shopId) return;
-        connect(shopId);
 
-        const handleShopEvent = (event: any) => {
+        const handleShopEvent = (event: CustomEvent) => {
             const data = event.detail;
-            if (data.type === 'SALE_CONFIRMED') {
+
+            console.log('Received shop event:', data);
+
+            // Update sales list based on event type
+            if (data.type === 'SALE_CONFIRMED' && data.sale_id) {
                 setSales(prev => prev.map(s =>
                     s.id === data.sale_id
                         ? { ...s, status: 'COMPLETED', payment_status: 'COMPLETED' }
                         : s
                 ));
+            } else if (data.type === 'SALE_CREATED' && data.sale_id) {
+                // Only add to list if this isn't our own submission
+                if (lastSaleIdRef.current !== data.sale_id) {
+                    fetchData(); // Refresh to get the new sale
+                }
             }
         };
 
-        window.addEventListener('shop-event', handleShopEvent);
-        return () => window.removeEventListener('shop-event', handleShopEvent);
-    }, [shopId, connect]);
+        window.addEventListener('shop-event', handleShopEvent as EventListener);
+
+        return () => {
+            window.removeEventListener('shop-event', handleShopEvent as EventListener);
+        };
+    }, [shopId]);
 
     useEffect(() => {
         fetchData();
@@ -100,7 +114,7 @@ const ManageSales: React.FC = () => {
                 api.get(`/api/shop/product/all/${shopId}/`)
             ]);
 
-            // Sort sales
+            // Sort sales by most recent first
             const sortedSales = (salesRes.data || []).sort((a: Sale, b: Sale) =>
                 new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
             );
@@ -109,6 +123,7 @@ const ManageSales: React.FC = () => {
             setProducts(productsRes.data || []);
         } catch (error) {
             console.error('Error fetching data:', error);
+            showToast('Failed to load data', 'error');
         } finally {
             setLoading(false);
         }
@@ -116,13 +131,14 @@ const ManageSales: React.FC = () => {
 
     const handleRecordSale = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!selectedProduct) return;
+        if (!selectedProduct || isSubmittingRef.current) return;
 
         try {
+            isSubmittingRef.current = true;
             setFormLoading(true);
+
             const totalAmount = (Number(selectedProduct.price) * quantity) - discount;
             const costAmount = Number(selectedProduct.cost_price) * quantity;
-
             const isCash = paymentMethod === 'CASH';
 
             const saleData: CreateSaleData = {
@@ -138,15 +154,24 @@ const ManageSales: React.FC = () => {
             };
 
             const response = await api.post(`/api/shop/sales_ledger/${shopId}/`, saleData);
+
+            // Store the sale ID to prevent duplicate notifications
+            lastSaleIdRef.current = response.data.id;
+
+            // Add to sales list immediately
             setSales([response.data, ...sales]);
 
             // Success state
             setSuccessMessage(true);
             setTimeout(() => setSuccessMessage(false), 3000);
 
-            // Show toast for non-cash sales
+            // IMPORTANT: Only show toast for non-cash sales
+            // Cash sales complete immediately, no need for notification
+            // The WebSocket will handle notifications from server for other users
             if (!isCash) {
                 showToast('Sale pending manager confirmation', 'info');
+            } else {
+                showToast('Sale completed successfully', 'success');
             }
 
             // Reset form
@@ -155,69 +180,91 @@ const ManageSales: React.FC = () => {
             setDiscount(0);
             setPaymentNumber('');
             setProductSearch('');
-            setPaymentMethod('CASH'); // Reset payment method to cash
+            setPaymentMethod('CASH');
+
         } catch (error: any) {
             console.error('Error recording sale:', error);
-            alert(error.response?.data?.message || 'Failed to record sale. Please check stock levels.');
+            showToast(
+                error.response?.data?.message || 'Failed to record sale',
+                'error'
+            );
         } finally {
             setFormLoading(false);
+            // Clear the submission flag after a short delay
+            setTimeout(() => {
+                isSubmittingRef.current = false;
+                lastSaleIdRef.current = null;
+            }, 2000);
         }
     };
 
     const filteredProducts = useMemo(() => {
-        if (!productSearch) return [];
+        if (!productSearch.trim()) return products;
+        const search = productSearch.toLowerCase();
         return products.filter(p =>
-            p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
-            p.sku.toLowerCase().includes(productSearch.toLowerCase())
-        ).slice(0, 5);
+            p.name.toLowerCase().includes(search) ||
+            p.sku?.toLowerCase().includes(search)
+        );
     }, [products, productSearch]);
+
+    const totalValue = useMemo(() => {
+        return selectedProduct
+            ? (Number(selectedProduct.price) * quantity) - discount
+            : 0;
+    }, [selectedProduct, quantity, discount]);
 
     if (loading) return <LoadingScreen />;
 
     return (
-        <DashboardLayout hideSidebar>
-            <div className="max-w-9xl mx-auto space-y-8">
-                {/* Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <DashboardLayout>
+            {/* Header */}
+            <div className="mb-8">
+                <div className="flex items-center gap-4 mb-2">
+                    <button
+                        onClick={() => navigate(-1)}
+                        className="p-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-gray-600 rounded-2xl hover:bg-gray-50 transition-all"
+                    >
+                        <ArrowLeft className="w-5 h-5" />
+                    </button>
                     <div>
-                        <button
-                            onClick={() => navigate(-1)}
-                            className="group flex items-center gap-2 text-gray-500 hover:text-indigo-600 transition-colors mb-2 font-bold text-sm"
-                        >
-                            <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-                            Return to Dashboard
-                        </button>
-                        <h1 className="text-4xl font-black text-gray-900 dark:text-white tracking-tight">Sales Management</h1>
-                        <p className="text-gray-500 dark:text-gray-400 font-medium">Capture transactions and monitor shop performance</p>
-                    </div>
-
-                    {/* Tab Switcher */}
-                    <div className="flex p-1.5 bg-gray-100 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800">
-                        <button
-                            onClick={() => setActiveTab('record')}
-                            className={`flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${activeTab === 'record'
-                                ? 'bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 shadow-xl shadow-black/5'
-                                : 'text-gray-500 hover:text-gray-700'
-                                }`}
-                        >
-                            <ShoppingCart className="w-4 h-4" />
-                            Record Sale
-                        </button>
-                        <button
-                            onClick={() => setActiveTab('history')}
-                            className={`flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${activeTab === 'history'
-                                ? 'bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 shadow-xl shadow-black/5'
-                                : 'text-gray-500 hover:text-gray-700'
-                                }`}
-                        >
-                            <History className="w-4 h-4" />
-                            Sales History
-                        </button>
+                        <h1 className="text-4xl font-black text-gray-900 dark:text-white uppercase tracking-tight">
+                            Sales Management
+                        </h1>
+                        <p className="text-sm font-bold text-gray-500 uppercase tracking-widest">
+                            Record and track transactions
+                        </p>
                     </div>
                 </div>
+            </div>
 
+            {/* Tab Navigation */}
+            <div className="flex gap-3 mb-8">
+                <button
+                    onClick={() => setActiveTab('record')}
+                    className={`flex items-center gap-2.5 px-6 py-3.5 rounded-2xl font-black text-sm uppercase tracking-wider transition-all ${activeTab === 'record'
+                        ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg'
+                        : 'bg-white dark:bg-gray-900 text-gray-600 border border-gray-200 dark:border-gray-800 hover:bg-gray-50'
+                        }`}
+                >
+                    <ShoppingCart className="w-5 h-5" />
+                    Record Sale
+                </button>
+                <button
+                    onClick={() => setActiveTab('history')}
+                    className={`flex items-center gap-2.5 px-6 py-3.5 rounded-2xl font-black text-sm uppercase tracking-wider transition-all ${activeTab === 'history'
+                        ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg'
+                        : 'bg-white dark:bg-gray-900 text-gray-600 border border-gray-200 dark:border-gray-800 hover:bg-gray-50'
+                        }`}
+                >
+                    <History className="w-5 h-5" />
+                    Sales History
+                </button>
+            </div>
+
+            {/* Content */}
+            <div className="relative">
                 <AnimatePresence mode="wait">
-                    {activeTab === 'record' ? (
+                    {activeTab === 'record' && (
                         <motion.div
                             key="record"
                             initial={{ opacity: 0, y: 20 }}
@@ -225,264 +272,234 @@ const ManageSales: React.FC = () => {
                             exit={{ opacity: 0, y: -20 }}
                             className="grid grid-cols-1 lg:grid-cols-3 gap-8"
                         >
-                            {/* Record Form */}
-                            <div className="lg:col-span-3 space-y-8">
-                                <form onSubmit={handleRecordSale} className="bg-white dark:bg-gray-900 p-8 rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm space-y-8">
-                                    {/* Product Selection */}
-                                    <div className="space-y-4">
-                                        <div className="flex items-center justify-between ml-1">
-                                            <label className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-widest">Select Product</label>
-                                            {selectedProduct && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => { setSelectedProduct(null); setProductSearch(''); }}
-                                                    className="text-xs font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1 hover:underline"
-                                                >
-                                                    <RefreshCw className="w-3 h-3" /> Change Product
-                                                </button>
-                                            )}
-                                        </div>
+                            {/* Form Column */}
+                            <div className="lg:col-span-2 space-y-6">
+                                {/* Product Selection */}
+                                <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-[2.5rem] p-8 shadow-sm">
+                                    <h3 className="text-lg font-black text-gray-900 dark:text-white uppercase tracking-tight mb-6">
+                                        Select Product
+                                    </h3>
 
-                                        {!selectedProduct ? (
-                                            <div className="relative">
-                                                <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                                                <input
-                                                    type="text"
-                                                    placeholder="Search by name or scan SKU..."
-                                                    value={productSearch}
-                                                    onChange={(e) => setProductSearch(e.target.value)}
-                                                    className="w-full pl-14 pr-6 py-5 bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-[1.5rem] text-lg font-medium outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all"
-                                                />
-
-                                                {/* Search Results Dropdown */}
-                                                <AnimatePresence>
-                                                    {productSearch && filteredProducts.length > 0 && (
-                                                        <motion.div
-                                                            initial={{ opacity: 0, y: 10 }}
-                                                            animate={{ opacity: 1, y: 0 }}
-                                                            exit={{ opacity: 0, y: 10 }}
-                                                            className="absolute top-full left-0 right-0 mt-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl shadow-2xl overflow-hidden z-20"
-                                                        >
-                                                            {filteredProducts.map(product => (
-                                                                <button
-                                                                    key={product.id}
-                                                                    type="button"
-                                                                    onClick={() => setSelectedProduct(product)}
-                                                                    className="w-full p-4 flex items-center justify-between hover:bg-indigo-50 dark:hover:bg-indigo-900/10 transition-colors text-left border-b last:border-0 border-gray-100 dark:border-gray-800"
-                                                                >
-                                                                    <div className="flex items-center gap-4">
-                                                                        <div className="w-12 h-12 bg-gray-100 dark:bg-gray-800 rounded-2xl flex items-center justify-center">
-                                                                            <Package className="w-6 h-6 text-gray-400" />
-                                                                        </div>
-                                                                        <div>
-                                                                            <p className="font-black text-gray-900 dark:text-white uppercase tracking-tight">{product.name}</p>
-                                                                            <p className="text-xs font-mono text-gray-400">{product.sku}</p>
-                                                                        </div>
-                                                                    </div>
-                                                                    <div className="text-right">
-                                                                        <p className="font-black text-indigo-600 dark:text-indigo-400">{Number(product.price).toLocaleString()}</p>
-                                                                        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{product.stock} in stock</p>
-                                                                    </div>
-                                                                </button>
-                                                            ))}
-                                                        </motion.div>
-                                                    )}
-                                                </AnimatePresence>
-                                            </div>
-                                        ) : (
-                                            <motion.div
-                                                initial={{ opacity: 0, scale: 0.98 }}
-                                                animate={{ opacity: 1, scale: 1 }}
-                                                className="p-6 bg-indigo-50/30 dark:bg-indigo-950/20 border-2 border-indigo-500/20 rounded-3xl flex items-center justify-between"
-                                            >
-                                                <div className="flex items-center gap-5">
-                                                    <div className="w-16 h-16 bg-white dark:bg-gray-800 rounded-2xl flex items-center justify-center shadow-sm">
-                                                        <Package className="w-8 h-8 text-indigo-600 dark:text-indigo-400" />
-                                                    </div>
-                                                    <div>
-                                                        <h3 className="text-xl font-black text-gray-900 dark:text-white uppercase tracking-tight">{selectedProduct.name}</h3>
-                                                        <p className="text-sm font-mono text-gray-500 uppercase tracking-widest">{selectedProduct.sku}</p>
-                                                    </div>
-                                                </div>
-                                                <div className="text-right">
-                                                    <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400">{Number(selectedProduct.price).toLocaleString()}</p>
-                                                    <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">Unit Price</p>
-                                                </div>
-                                            </motion.div>
-                                        )}
+                                    <div className="relative mb-6">
+                                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                                        <input
+                                            type="text"
+                                            value={productSearch}
+                                            onChange={(e) => setProductSearch(e.target.value)}
+                                            placeholder="Search products..."
+                                            className="w-full pl-12 pr-4 py-3.5 bg-gray-50 dark:bg-gray-800 border-none rounded-2xl text-sm font-medium outline-none"
+                                        />
                                     </div>
 
-                                    {/* Quantity, Discount & Total */}
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                                        {/* Quantity Selector */}
-                                        <div className="space-y-4">
-                                            <label className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-widest ml-1">Quantity</label>
-                                            <div className="flex items-center gap-2 bg-gray-50 dark:bg-gray-950 p-2 rounded-2xl border border-gray-200 dark:border-gray-800">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                                                    className="w-14 h-14 flex items-center justify-center bg-white dark:bg-gray-800 rounded-xl shadow-sm hover:text-indigo-600 transition-colors"
-                                                >
-                                                    <Minus className="w-6 h-6" />
-                                                </button>
-                                                <input
-                                                    type="number"
-                                                    value={quantity}
-                                                    onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
-                                                    className="flex-1 bg-transparent text-center text-2xl font-black outline-none w-16"
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setQuantity(quantity + 1)}
-                                                    className="w-14 h-14 flex items-center justify-center bg-white dark:bg-gray-800 rounded-xl shadow-sm hover:text-indigo-600 transition-colors"
-                                                >
-                                                    <Plus className="w-6 h-6" />
-                                                </button>
-                                            </div>
-                                        </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-96 overflow-y-auto">
+                                        {filteredProducts.map((product) => (
+                                            <button
+                                                key={product.id}
+                                                onClick={() => setSelectedProduct(product)}
+                                                className={`p-5 rounded-2xl border-2 text-left transition-all ${selectedProduct?.id === product.id
+                                                    ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-900/20'
+                                                    : 'border-gray-200 dark:border-gray-800 hover:border-gray-300'
+                                                    }`}
+                                            >
+                                                <div className="flex items-start gap-4">
+                                                    <div className="w-12 h-12 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center shrink-0">
+                                                        <Package className="w-6 h-6 text-white" />
+                                                    </div>
+                                                    <div className="flex-1 min-w-0">
+                                                        <p className="font-black text-gray-900 dark:text-white uppercase tracking-tight truncate">
+                                                            {product.name}
+                                                        </p>
+                                                        <p className="text-sm font-bold text-indigo-600 mt-1">
+                                                            {Number(product.price).toLocaleString()} TSH
+                                                        </p>
+                                                        <p className="text-xs text-gray-500 mt-1">
+                                                            Stock: {product.stock}
+                                                        </p>
+                                                    </div>
+                                                    {selectedProduct?.id === product.id && (
+                                                        <Check className="w-5 h-5 text-indigo-600 shrink-0" />
+                                                    )}
+                                                </div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
 
-                                        {/* Discount Input */}
-                                        <div className="space-y-4">
-                                            <label className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-widest ml-1">Discount (TSH)</label>
-                                            <div className="flex items-center px-4 bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-2xl h-[72px]">
-                                                <Tag className="w-5 h-5 text-gray-400 mr-3" />
+                                {/* Quantity and Discount */}
+                                {selectedProduct && (
+                                    <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-[2.5rem] p-8 shadow-sm">
+                                        <h3 className="text-lg font-black text-gray-900 dark:text-white uppercase tracking-tight mb-6">
+                                            Sale Details
+                                        </h3>
+
+                                        <div className="grid grid-cols-2 gap-6">
+                                            {/* Quantity */}
+                                            <div>
+                                                <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-3">
+                                                    Quantity
+                                                </label>
+                                                <div className="flex items-center gap-4">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                                                        className="w-12 h-12 bg-gray-100 dark:bg-gray-800 rounded-xl flex items-center justify-center hover:bg-gray-200 transition-colors"
+                                                    >
+                                                        <Minus className="w-5 h-5" />
+                                                    </button>
+                                                    <input
+                                                        type="number"
+                                                        value={quantity}
+                                                        onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                                                        className="flex-1 text-center text-2xl font-black bg-gray-50 dark:bg-gray-800 rounded-xl py-3 outline-none"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setQuantity(quantity + 1)}
+                                                        className="w-12 h-12 bg-gray-100 dark:bg-gray-800 rounded-xl flex items-center justify-center hover:bg-gray-200 transition-colors"
+                                                    >
+                                                        <Plus className="w-5 h-5" />
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {/* Discount */}
+                                            <div>
+                                                <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-3">
+                                                    Discount (TSH)
+                                                </label>
                                                 <input
                                                     type="number"
                                                     value={discount}
-                                                    onChange={(e) => setDiscount(Math.max(0, parseInt(e.target.value) || 0))}
-                                                    className="w-full bg-transparent text-xl font-black outline-none"
-                                                    placeholder="0"
+                                                    onChange={(e) => setDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
+                                                    className="w-full text-center text-2xl font-black bg-gray-50 dark:bg-gray-800 rounded-xl py-3 outline-none"
                                                 />
                                             </div>
                                         </div>
-
-                                        {/* Total Preview */}
-                                        <div className="space-y-4">
-                                            <label className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-widest ml-1">Total to Pay</label>
-                                            <div className="h-[72px] flex flex-col justify-center px-6 bg-emerald-50 dark:bg-emerald-950/20 border-2 border-emerald-500/20 rounded-2xl">
-                                                <div className="flex items-center">
-                                                    <DollarSign className="w-5 h-5 text-emerald-600 dark:text-emerald-400 mr-2" />
-                                                    <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
-                                                        {(selectedProduct ? (Number(selectedProduct.price) * quantity) - discount : 0).toLocaleString()}
-                                                    </span>
-                                                </div>
-                                                {discount > 0 && (
-                                                    <p className="text-[10px] font-bold text-emerald-600/60 uppercase tracking-tighter">
-                                                        Saved: {discount.toLocaleString()}
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </div>
                                     </div>
+                                )}
 
-                                    {/* Payment Methods & Details */}
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                                        {/* Payment Methods */}
-                                        <div className="space-y-4">
-                                            <label className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-widest ml-1">Payment Selection</label>
-                                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                                {PAYMENT_METHODS.map(method => (
+                                {/* Payment Method */}
+                                {selectedProduct && (
+                                    <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-[2.5rem] p-8 shadow-sm">
+                                        <h3 className="text-lg font-black text-gray-900 dark:text-white uppercase tracking-tight mb-6">
+                                            Payment Method
+                                        </h3>
+
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-6">
+                                            {PAYMENT_METHODS.map((method) => {
+                                                const Icon = method.icon;
+                                                return (
                                                     <button
                                                         key={method.id}
                                                         type="button"
                                                         onClick={() => setPaymentMethod(method.id as PaymentMethod)}
-                                                        className={`group flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all duration-300 ${paymentMethod === method.id
-                                                            ? 'bg-indigo-600 border-indigo-600 text-white shadow-xl shadow-indigo-600/30'
-                                                            : 'bg-white dark:bg-gray-950 border-gray-100 dark:border-gray-800 text-gray-500 hover:border-indigo-500/30'
+                                                        className={`p-4 rounded-2xl border-2 transition-all ${paymentMethod === method.id
+                                                            ? `border-${method.color}-600 text-${method.color}-600 bg-${method.color}-50 dark:bg-${method.color}-900/20`
+                                                            : 'border-gray-200 text-gray-600 dark:border-gray-800 hover:border-gray-300'
                                                             }`}
                                                     >
-                                                        <method.icon className={`w-5 h-5 mb-1 transition-transform group-hover:scale-110`} />
-                                                        <span className="text-[9px] font-black uppercase tracking-widest">{method.label}</span>
+                                                        <Icon className="w-6 h-6 mx-auto mb-2" />
+                                                        <p className="text-xs font-black uppercase tracking-wide">
+                                                            {method.label}
+                                                        </p>
                                                     </button>
-                                                ))}
-                                            </div>
+                                                );
+                                            })}
                                         </div>
 
-                                        {/* Reference Number / Payment Details */}
+                                        {/* Payment Reference Number */}
+                                        {paymentMethod !== 'CASH' && (
+                                            <div>
+                                                <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-3">
+                                                    Payment Reference Number
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={paymentNumber}
+                                                    onChange={(e) => setPaymentNumber(e.target.value)}
+                                                    placeholder="Enter reference number"
+                                                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-800 rounded-xl font-medium outline-none"
+                                                    required
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Summary Column */}
+                            <div className="space-y-6">
+                                {/* Summary Card */}
+                                <div className="bg-gradient-to-br from-indigo-600 to-purple-600 rounded-[2.5rem] p-8 text-white shadow-lg sticky top-8">
+                                    <h3 className="text-lg font-black uppercase tracking-tight mb-6">
+                                        Sale Summary
+                                    </h3>
+
+                                    {selectedProduct ? (
                                         <div className="space-y-4">
-                                            <label className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-widest ml-1">
-                                                {paymentMethod === 'CASH' ? 'Note (Optional)' : 'Payment Reference / Number'}
-                                            </label>
-                                            <div className="relative h-[116px]">
-                                                <div className="absolute inset-x-0 bottom-0 top-0 bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-2xl">
-                                                    <textarea
-                                                        value={paymentNumber}
-                                                        onChange={(e) => setPaymentNumber(e.target.value)}
-                                                        placeholder={paymentMethod === 'CASH' ? 'Add a small note if needed...' : 'Enter transaction ID, phone number, or slip reference...'}
-                                                        className="w-full h-full bg-transparent p-4 text-sm font-medium outline-none resize-none"
-                                                    />
+                                            <div className="pb-4 border-b border-white/20">
+                                                <p className="text-sm font-bold opacity-80 mb-1">Product</p>
+                                                <p className="font-black uppercase">{selectedProduct.name}</p>
+                                            </div>
+
+                                            <div className="space-y-3">
+                                                <div className="flex justify-between">
+                                                    <span className="text-sm font-bold opacity-80">Unit Price</span>
+                                                    <span className="font-black">{Number(selectedProduct.price).toLocaleString()}</span>
                                                 </div>
-                                                {paymentMethod !== 'CASH' && (
-                                                    <div className="absolute -top-2 right-4 px-2 py-0.5 bg-amber-100 dark:bg-amber-900 text-amber-700 dark:text-amber-400 text-[10px] font-black rounded-full uppercase tracking-widest border border-amber-200 dark:border-amber-800">
-                                                        Required
+                                                <div className="flex justify-between">
+                                                    <span className="text-sm font-bold opacity-80">Quantity</span>
+                                                    <span className="font-black">{quantity}</span>
+                                                </div>
+                                                <div className="flex justify-between">
+                                                    <span className="text-sm font-bold opacity-80">Subtotal</span>
+                                                    <span className="font-black">
+                                                        {(Number(selectedProduct.price) * quantity).toLocaleString()}
+                                                    </span>
+                                                </div>
+                                                {discount > 0 && (
+                                                    <div className="flex justify-between text-emerald-300">
+                                                        <span className="text-sm font-bold">Discount</span>
+                                                        <span className="font-black">-{discount.toLocaleString()}</span>
                                                     </div>
                                                 )}
                                             </div>
-                                        </div>
-                                    </div>
 
-                                    {/* Actions */}
-                                    <div className="pt-4">
-                                        <button
-                                            disabled={!selectedProduct || formLoading}
-                                            type="submit"
-                                            className="w-full py-6 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xl rounded-3xl shadow-2xl shadow-indigo-600/30 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3"
-                                        >
-                                            {formLoading ? (
-                                                <RefreshCw className="w-6 h-6 animate-spin" />
-                                            ) : (
-                                                <Check className="w-7 h-7" />
-                                            )}
-                                            Complete Transaction
-                                        </button>
+                                            <div className="pt-4 border-t border-white/20">
+                                                <div className="flex justify-between items-baseline">
+                                                    <span className="text-sm font-bold opacity-80">Total</span>
+                                                    <span className="text-3xl font-black">{totalValue.toLocaleString()}</span>
+                                                </div>
+                                                <p className="text-xs font-bold opacity-60 mt-1">TSH</p>
+                                            </div>
 
-                                        <AnimatePresence>
+                                            <button
+                                                onClick={handleRecordSale}
+                                                disabled={formLoading || (paymentMethod !== 'CASH' && !paymentNumber)}
+                                                className="w-full py-4 bg-white text-indigo-600 rounded-2xl font-black uppercase tracking-wider hover:bg-gray-100 transition-all disabled:opacity-50 disabled:cursor-not-allowed mt-6"
+                                            >
+                                                {formLoading ? 'Processing...' : 'Complete Sale'}
+                                            </button>
+
                                             {successMessage && (
-                                                <motion.p
-                                                    initial={{ opacity: 0, y: 10 }}
-                                                    animate={{ opacity: 1, y: 0 }}
-                                                    exit={{ opacity: 0 }}
-                                                    className="text-center mt-4 text-emerald-600 font-bold flex items-center justify-center gap-2"
-                                                >
-                                                    <Check className="w-5 h-5" /> Sale recorded successfully!
-                                                </motion.p>
+                                                <div className="flex items-center gap-2 bg-emerald-500/20 px-4 py-3 rounded-xl">
+                                                    <Check className="w-5 h-5" />
+                                                    <span className="text-sm font-bold">Sale recorded successfully!</span>
+                                                </div>
                                             )}
-                                        </AnimatePresence>
-                                    </div>
-                                </form>
-                            </div>
-
-                            {/* Summary / Tip Card */}
-                            <div className="space-y-6">
-                                {/* <div className="bg-amber-50 dark:bg-amber-950/10 p-8 rounded-[2.5rem] border border-amber-200/50 dark:border-amber-800/20">
-                                    <div className="w-14 h-14 bg-amber-500/10 rounded-2xl flex items-center justify-center mb-6">
-                                        <AlertCircle className="w-7 h-7 text-amber-600" />
-                                    </div>
-                                    <h3 className="text-xl font-black text-amber-900 dark:text-amber-400 mb-3 tracking-tight">Pro Tip</h3>
-                                    <p className="text-amber-800/70 dark:text-amber-500/70 leading-relaxed font-medium">
-                                        Always double-check the <strong>Quantity</strong> before completing a sale, especially for multiple items of the same product.
-                                    </p>
-                                </div> */}
-
-                                {/* <div className="bg-indigo-600 p-8 rounded-[2.5rem] text-white shadow-2xl shadow-indigo-600/30 relative overflow-hidden">
-                                    <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16" />
-                                    <h3 className="text-2xl font-black mb-1">Terminal Status</h3>
-                                    <p className="text-indigo-100/70 text-sm mb-6">Device is synced with server</p>
-
-                                    <div className="space-y-4">
-                                        <div className="flex items-center justify-between p-3 bg-white/10 rounded-2xl">
-                                            <span className="text-xs font-bold uppercase tracking-widest opacity-70">Total Today</span>
-                                            <span className="font-black">{(sales.filter(s => new Date(s.created_at).toDateString() === new Date().toDateString()).reduce((acc, curr) => acc + Number(curr.total_amount), 0)).toLocaleString()}</span>
                                         </div>
-                                        <div className="flex items-center justify-between p-3 bg-white/10 rounded-2xl">
-                                            <span className="text-xs font-bold uppercase tracking-widest opacity-70">Sales Count</span>
-                                            <span className="font-black">{sales.filter(s => new Date(s.created_at).toDateString() === new Date().toDateString()).length}</span>
+                                    ) : (
+                                        <div className="text-center py-12 opacity-60">
+                                            <Package className="w-12 h-12 mx-auto mb-4" />
+                                            <p className="text-sm font-bold">Select a product to continue</p>
                                         </div>
-                                    </div>
-                                </div> */}
+                                    )}
+                                </div>
                             </div>
                         </motion.div>
-                    ) : (
+                    )}
+
+                    {activeTab === 'history' && (
                         <motion.div
                             key="history"
                             initial={{ opacity: 0, y: 20 }}
@@ -490,10 +507,10 @@ const ManageSales: React.FC = () => {
                             exit={{ opacity: 0, y: -20 }}
                             className="space-y-6"
                         >
-                            {/* History Filters */}
-                            <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 rounded-3xl flex flex-col md:flex-row gap-4 items-center">
+                            {/* Filters */}
+                            <div className="flex gap-4">
                                 <div className="relative flex-1">
-                                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                                     <input
                                         type="text"
                                         placeholder="Filter by product name or SKU..."
@@ -508,7 +525,7 @@ const ManageSales: React.FC = () => {
                                 </button>
                             </div>
 
-                            {/* Sales Table / List */}
+                            {/* Sales Table */}
                             <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-[2.5rem] overflow-hidden shadow-sm">
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left">
@@ -569,7 +586,6 @@ const ManageSales: React.FC = () => {
                                                     </td>
                                                     <td className="px-8 py-6">
                                                         <div className="flex flex-col gap-1.5">
-                                                            {/* Sale Status */}
                                                             <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest w-fit ${sale.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' :
                                                                 sale.status === 'PENDING' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400' :
                                                                     'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
@@ -577,7 +593,6 @@ const ManageSales: React.FC = () => {
                                                                 {sale.status === 'COMPLETED' ? <Check className="w-2.5 h-2.5" /> : <AlertCircle className="w-2.5 h-2.5" />}
                                                                 Sale: {sale.status}
                                                             </div>
-                                                            {/* Payment Status */}
                                                             <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest w-fit border ${sale.payment_status === 'COMPLETED' ? 'border-emerald-500/20 text-emerald-600' :
                                                                 sale.payment_status === 'PENDING' ? 'border-amber-500/20 text-amber-600' :
                                                                     'border-rose-500/20 text-rose-600'
@@ -611,8 +626,6 @@ const ManageSales: React.FC = () => {
                     )}
                 </AnimatePresence>
             </div>
-
-            {/* NotificationToast is now handled globally in App.tsx */}
         </DashboardLayout>
     );
 };

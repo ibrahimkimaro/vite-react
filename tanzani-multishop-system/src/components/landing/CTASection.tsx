@@ -39,7 +39,7 @@ const CTASection = () => {
                         <motion.button
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
-                            className="group px-10 py-5 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-bold text-xl transition-all duration-300 shadow-2xl hover:shadow-primary-500/50 flex items-center gap-3 mx-auto"
+                            className="group px-10 py-5 bg-primary-600 hover:bg-primary-700  rounded-xl font-bold text-xl transition-all duration-300 shadow-2xl hover:shadow-primary-500/50 flex items-center gap-3 mx-auto"
                         >
                             Get Started Free
                             <ArrowRight className="w-6 h-6 group-hover:translate-x-2 transition-transform" />

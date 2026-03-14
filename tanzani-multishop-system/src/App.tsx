@@ -23,6 +23,10 @@ import WorkerInventoryManagement from './pages/worker/Myshop/InventoroyProducts.
 import ManageSales from './pages/worker/Myshop/ManageSales.tsx';
 import SalesManagement from './pages/manager/SalesManagement.tsx';
 import NotificationToast from './components/NotificationToast.tsx';
+import NotificationPanel from './components/NotificationPanel.tsx';
+import MessageChat from './pages/messageChat.tsx';
+import ChatPage from './pages/chatPage.tsx';
+import CreateShop from './pages/shopOwner/CreateShop.tsx';
 
 function AppRoutes() {
   return (
@@ -35,10 +39,14 @@ function AppRoutes() {
         <Route path="/register" element={<Register />} />
         <Route path="/join/:token" element={<JoinInvitation />} />
 
+
+
         {/* Role-Based Dashboard Redirect */}
         <Route path="/shop/:shopId/dashboard" element={<RoleBasedRedirect />} />
 
-        {/* OWNER ROUTES */}
+        {/* OWNER ROUTES */}==
+
+        <Route path='/create-shop' element={<CreateShop />} ></Route>
         <Route
           path="/shopOwner/*"
           element={<ProtectedRoute allowedRoles={['OWNER']} />}
@@ -50,6 +58,7 @@ function AppRoutes() {
               <ShopDashboard />
             }
           />
+
           <Route path="shop/:shopId/products" element={<ProductsManagement />} />
           <Route path="shop/:shopId/users" element={<ManageTeam />} />
           <Route path="shop/:shopId/invite" element={<ManagerInvite />} />
@@ -58,6 +67,8 @@ function AppRoutes() {
           <Route path="settings/user" element={<UserSettings />} />
           <Route path="settings/app" element={<AppSettings />} />
           <Route path="shop/:shopId/sales" element={<SalesManagement />} />
+          <Route path="shop/:shopId/chat/:chatroomId?" element={<ChatPage />} />
+          {/* <Route path="shop/:shopId/chat/:chatroomId?" element={<MessageChat />} /> */}
           {/* <Route path="products" element={<OwnerProducts />} /> */}
           {/* <Route path="ledger" element={<OwnerLedger />} /> */}
           {/* <Route path="users" element={<OwnerUsers />} /> */}
@@ -85,6 +96,12 @@ function AppRoutes() {
           <Route path="shop/:shopId/settings" element={<ShopSettings />} />
           <Route path="settings/user" element={<UserSettings />} />
           <Route path="settings/app" element={<AppSettings />} />
+          <Route path="shop/:shopId/chat/:chatroomId?" element={<ChatPage />} />
+          {/* <Route path="shop/:shopId/chat/:chatroomId?" element={<MessageChat />} /> */}
+          {/* <Route path="/notifications" element={<NotificationPanel isOpen={false} onClose={function (): void {
+            throw new Error('Function not implemented.');
+          }} />} /> */}
+
         </Route>
 
         <Route
@@ -98,6 +115,9 @@ function AppRoutes() {
           <Route path="shop/:shopId/settings" element={<ShopSettings />} />
           <Route path="settings/user" element={<UserSettings />} />
           <Route path="settings/app" element={<AppSettings />} />
+          <Route path="shop/:shopId/chat/:chatroomId?" element={<ChatPage />} />
+          {/* <Route path="shop/:shopId/chat/:chatroomId?" element={<MessageChat />} /> */}
+
         </Route>
 
         <Route path="/worker/dashboard" element={<Navigate to="/worker/home" replace />} />

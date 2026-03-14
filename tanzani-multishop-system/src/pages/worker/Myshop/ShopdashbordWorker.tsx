@@ -5,7 +5,8 @@ import {
     Package, ShoppingCart, TrendingUp,
     Clock, AlertCircle, Search,
     History, Plus, User,
-    Settings
+    Settings,
+    MessageCircle
 } from 'lucide-react';
 import api from '../../../lib/api';
 import LoadingScreen from '../../../components/ui/LoadingScreen';
@@ -305,6 +306,23 @@ const WorkerDashboard = () => {
                                 <div className="mt-8 flex items-center text-rose-600 dark:text-rose-400 font-black text-sm uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-opacity">
                                     Edit Settings →
                                 </div>
+                            </button>
+                            <button
+                                onClick={() => navigate(`/worker/shop/${shopId}/chat`)}
+                                className="group relative bg-white dark:bg-gray-900 p-8 rounded-3xl border border-gray-200 dark:border-gray-800 hover:border-rose-500 dark:hover:border-rose-500 shadow-sm hover:shadow-2xl transition-all duration-300 text-left overflow-hidden"
+                            >
+                                <div className="absolute top-0 right-0 w-32 h-32 bg-rose-500/5 rounded-full -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-500" />
+                                <div className="w-14 h-14 bg-rose-100 dark:bg-rose-900/30 rounded-2xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300">
+                                    <MessageCircle className="w-7 h-7 text-rose-600 dark:text-rose-400" />
+                                </div>
+                                <h3 className="text-xl font-black text-gray-900 dark:text-white mb-2">Chat & Communication</h3>
+                                <p className="text-gray-500 dark:text-gray-400 text-sm font-medium leading-relaxed">
+                                    Chat with your manager and get notified of new messages.
+                                </p>
+                                <div className="mt-8 flex items-center text-rose-600 dark:text-rose-400 font-black text-sm uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-opacity">
+                                    Chat & Communication →
+                                </div>
+
                             </button>
                         </div>
                     </div>

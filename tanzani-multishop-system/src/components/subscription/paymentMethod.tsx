@@ -121,7 +121,7 @@ const PaymentMethodDialog = ({ isOpen, onClose, shopId, onSuccess }: PaymentMeth
                                                 type="button"
                                                 onClick={() => setFormData({ ...formData, provider: provider.value })}
                                                 className={`relative p-4 rounded-xl border-2 transition-all ${formData.provider === provider.value
-                                                    ? 'border-indigo-500'
+                                                    ? 'border-indigo-500 text-blue-500'
                                                     : 'border-gray-200 bg-cyan-900  hover:border-gray-300 dark:hover:border-gray-600'
                                                     }`}
                                             >
@@ -173,7 +173,7 @@ const PaymentMethodDialog = ({ isOpen, onClose, shopId, onSuccess }: PaymentMeth
                                         required
                                         value={formData.account_name}
                                         onChange={(e) => setFormData({ ...formData, account_name: e.target.value })}
-                                        placeholder="John Doe"
+                                        placeholder="Sean Wallace"
                                         className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                                     />
                                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
